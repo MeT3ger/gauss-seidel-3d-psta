@@ -1,5 +1,4 @@
 #include <errno.h>
-#include <inttypes.h>
 #include <math.h>
 #include <omp.h>
 #include <stdio.h>
@@ -72,19 +71,15 @@ static void planar(Solver *solve, Grid u, const Grid *c)
 typedef struct {
     double max_abs, boundary_max;
     size_t bitwise_differences, failures;
-    uint64_t hash;
 } Check;
 
 static Check verify(const Grid u, const Grid *expected)
 {
-    Check check = {.hash = UINT64_C(14695981039346656037)};
+    Check check = {0};
     for (int i = 0; i < D; ++i) {
         for (int j = 0; j < D; ++j) {
             for (int k = 0; k < D; ++k) {
                 const double got = u[i][j][k];
-                uint64_t bits;
-                memcpy(&bits, &got, sizeof(bits));
-                check.hash = (check.hash ^ bits) * UINT64_C(1099511628211);
                 if (!isfinite(got))
                     die("Solver returned a non-finite value");
                 if (expected) {
@@ -146,8 +141,8 @@ int main(int argc, char **argv)
         planar(sequential, *ref, c);
     }
     Check check = verify(*u, ref);
-    printf("%s | threads: %d | time: %.6f s | hash: %016" PRIx64 "\n",
-           argv[1], threads, seconds, check.hash);
+    printf("%s | threads: %d | time: %.6f s\n",
+           argv[1], threads, seconds);
     if (ref)
         printf("max abs: %.17g | bitwise differences: %zu | failures: %zu\n",
                check.max_abs, check.bitwise_differences, check.failures);
