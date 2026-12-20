@@ -99,20 +99,10 @@ static Check verify(const Grid u, const Grid *expected)
     return check;
 }
 
-int main(int argc, char **argv)
+static int run(const char *name, int requested, Grid *u, Grid *c, const Grid *ref)
 {
-    int compare = argc == 4;
-    if (argc < 3 || argc > 4 || (compare && strcmp(argv[3], "--check")))
-        die("Usage: bench sequential|optimized|pluto THREADS [--check]");
-    Solver *solve = NULL;
-    if (!strcmp(argv[1], "sequential")) solve = sequential;
-    int use_neon = !strcmp(argv[1], "optimized");
-    if (!strcmp(argv[1], "pluto")) solve = pluto;
-    if (!solve && !use_neon) die("Unknown method");
-    int requested = arg_int(argv[2], 1, 256);
-    if (solve == sequential && (requested != 1 || compare))
-        die("Use sequential 1 for the reference");
-    omp_set_dynamic(0);
+    int use_neon = !strcmp(name, "optimized");
+    Solver *solve = !strcmp(name, "sequential") ? sequential : pluto;
     omp_set_num_threads(requested);
     int threads = 0;
     #pragma omp parallel
@@ -122,9 +112,6 @@ int main(int argc, char **argv)
     }
     if (threads != requested)
         die("OpenMP supplied a different thread count");
-    Grid *u = allocate();
-    Grid *c = malloc(7 * sizeof(Grid));
-    if (!c) die("Coefficient allocation failed");
     init(*u, (double *)c, use_neon);
     if (use_neon) prepare_tiles();
 
@@ -134,20 +121,44 @@ int main(int argc, char **argv)
     double seconds = omp_get_wtime() - start;
     if (use_neon) free_tiles();
 
-    Grid *ref = NULL;
-    if (compare) {
-        ref = allocate();
-        init(*ref, (double *)c, 0);
-        planar(sequential, *ref, c);
-    }
+    printf("%s | threads: %d | time: %.6f s\n", name, threads, seconds);
+    fflush(stdout);
     Check check = verify(*u, ref);
-    printf("%s | threads: %d | time: %.6f s\n",
-           argv[1], threads, seconds);
-    if (ref)
+    if (ref) {
         printf("max abs: %.17g | bitwise differences: %zu | failures: %zu\n",
                check.max_abs, check.bitwise_differences, check.failures);
+        fflush(stdout);
+    }
+    return check.failures != 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 3 || argc > 4 || (argc == 4 && strcmp(argv[3], "--check")))
+        die("Usage: bench all|sequential|optimized|pluto THREADS [--check]");
+    const char *name = argv[1];
+    int all = !strcmp(name, "all");
+    int compare = all || argc == 4;
+    if (!all && strcmp(name, "sequential") && strcmp(name, "optimized") && strcmp(name, "pluto"))
+        die("Unknown method");
+    int threads = arg_int(argv[2], 1, 256);
+    if (!strcmp(name, "sequential") && (threads != 1 || compare))
+        die("Use sequential 1 for the reference");
+
+    omp_set_dynamic(0);
+    Grid *u = allocate();
+    Grid *c = malloc(7 * sizeof(Grid));
+    if (!c) die("Coefficient allocation failed");
+    Grid *ref = compare ? allocate() : NULL;
+    if (ref)
+        run("sequential", 1, ref, c, NULL);
+
+    int failed = run(all ? "optimized" : name, threads, u, c, ref);
+    if (all)
+        failed |= run("pluto", threads, u, c, ref);
+
     free(ref);
     free(u);
     free(c);
-    return check.failures != 0;
+    return failed;
 }
